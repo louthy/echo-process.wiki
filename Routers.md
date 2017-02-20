@@ -21,7 +21,7 @@ All built-in routers have variants for accepting a collection of routees instead
 ```
 The `Map` variant will project the input message into another type before passing it on to the routees.  The `MapMany` variant will project the input message into an enumerable, and it will route those items in the enumerable as though it had received the items as messages through its inbox.
 
-Routers are powerful as gate-keepers to more complex systems - and are very much about the receiver taking control over the incoming messages, but they can also be a bottle-neck in their own right, because there is one router inbox that is doing its best to allocate the messages to routees as quickly as possible; if you have a particularly high rate of incoming messages then it may not be the best approach, see [dispatchers](https://github.com/louthy/language-ext/wiki/Dispatchers) for how this routing responsibility can be moved to the sender.
+Routers are powerful as gate-keepers to more complex systems - and are very much about the receiver taking control over the incoming messages, but they can also be a bottle-neck in their own right, because there is one router inbox that is doing its best to allocate the messages to routees as quickly as possible; if you have a particularly high rate of incoming messages then it may not be the best approach, see [dispatchers](https://github.com/louthy/echo-process/wiki/Dispatchers) for how this routing responsibility can be moved to the sender.
 
 * [Broadcast router source](https://github.com/louthy/echo-process/blob/master/Echo.Process/Router_Broadcast.cs)
 * [Least-busy router source](https://github.com/louthy/echo-process/blob/master/Echo.Process/Router_LeastBusy.cs)
