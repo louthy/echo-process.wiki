@@ -2,7 +2,7 @@
 
 ### What's the Actor model?
 
-The LanguageExt Process system uses a theory of computation called the Actor Model.
+The Echo Process system uses a theory of computation called the Actor Model.
 
 * An actor is a single threaded process
 * It has its own blob of state that only it can see and update
@@ -19,7 +19,7 @@ So you have a little bundle of self contained computation, attached to a blob of
 
 ### Distributed
 
-The messages being sent to actors can also travel between machines, so now we have distributed processes too.  This is how to send a message from one process to another _on the same machine_ using `LanguageExt.Process`:
+The messages being sent to actors can also travel between machines, so now we have distributed processes too.  This is how to send a message from one process to another _on the same machine_ using `Echo.Process`:
 ```C#
     tell(processId, "Hello, World!");
 ```
