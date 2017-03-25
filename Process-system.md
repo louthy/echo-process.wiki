@@ -162,7 +162,9 @@ static CacheState Get(CacheState state, (string Key, string DefaultValue) pair) 
 
 static CacheState Show(CacheState state, Show msg)
 {
-    Console.WriteLine(state.Find((string)msg).Map(toString).IfNone($"Item doesn't exist '{msg}'"));
+    Console.WriteLine(state.Find((string)msg)
+                           .Map(toString)
+                           .IfNone($"Item doesn't exist '{msg}'"));
     return state;
 }
 
