@@ -8,9 +8,9 @@ If you had 10 mail-servers, you could find the least-busy SMTP process by doing 
 
     tell(pid, email);
 ```
-The first child `mail-server` is the role name (which you specify when you call `Cluster.register(...)` at the start of your app), the rest of it is a relative leaf `/user/outboud/smtp` that will refer to N processes in the `mail-server` role.  
+The first child `mail-server` is the role name (which you specify when you call `Cluster.register(...)` at the start of your app), the rest of it is a relative leaf `/user/outbound/smtp` that will refer to N processes in the `mail-server` role.  
 
-The problem with that `ProcessId` is that you need to know about the inner workings of the mail-server node to know that the `smtp` Process is on the leaf `/user/outbound/smtp`, and that means that the Process hierarchy for the mail-server can't ever change.  However because `pid` is just a ProcessId the mail-server nodes themselves could [register](https://github.com/louthy/language-ext/wiki/Registered-processes) it instead:
+The problem with that `ProcessId` is that you need to know about the inner workings of the mail-server node to know that the `smtp` Process is on the leaf `/user/outbound/smtp`, and that means that the Process hierarchy for the mail-server can't ever change.  However because `pid` is just a ProcessId the mail-server nodes themselves could [register](https://github.com/louthy/echo-process/wiki/Registered-processes) it instead:
 ```C#
     register("smtp", Role.LeastBusy["mail-server"]["user"]["outbound"]["smtp"]);
 ```
@@ -24,7 +24,7 @@ You'll notice also that the mail-server nodes themselves have the control over h
 
 Although this SMTP example isn't a great one, it should indicate how you can use registered names to represent a dynamically changing set of nodes and processes in the cluster.
 
-[Registered processes](https://github.com/louthy/language-ext/wiki/Registered-processes)
+[Registered processes](https://github.com/louthy/echo-process/wiki/Registered-processes)
 
 ### Built in roles
 
@@ -43,7 +43,7 @@ Name | Description
 
 ### User defined roles
 
-Roles are just [dispatchers](https://github.com/louthy/language-ext/wiki/Dispatchers) and work in exactly the same way.  They just have bespoke behaviour for working with cluster nodes.  You can register any dispatcher like so:
+Roles are just [dispatchers](https://github.com/louthy/echo-process/wiki/Dispatchers) and work in exactly the same way.  They just have bespoke behaviour for working with cluster nodes.  You can register any dispatcher like so:
 ```C#
     // A dispatcher called 'dead' that dispatches everything to dead-letters
     var deadLetterDisp = Dispatch.register(
