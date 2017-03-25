@@ -87,7 +87,7 @@ using static LanguageExt.Prelude;
 using static Echo.Process;
 using Echo;
 
-using CacheState = LanguageExt.Map<string, (string, System.DateTime)>;
+using CacheState = LanguageExt.Map<string, (string value, System.DateTime time)>;
 ```
 Notice CacheState at the end.  This isn't required, but it will make the examples below more concise and easier to parse.
 
@@ -129,7 +129,7 @@ static CacheState Add(CacheState state, (string key, string value) pair) =>
 static CacheState Remove(CacheState state, Remove msg) =>
     state.Remove((string)msg);
 
-static CacheState GetIndex(Map<string, (string value, DateTime)> state, int index) =>
+static CacheState GetIndex(CacheState state, int index) =>
     state.Skip(index)
             .HeadOrNone()
             .Match(
@@ -146,7 +146,7 @@ static CacheState GetCount(CacheState state)
     return state;
 }
 
-static CacheState Get(Map<string, (string value, DateTime)> state, (string Key, string DefaultValue) pair) =>
+static CacheState Get(CacheState state, (string Key, string DefaultValue) pair) =>
     state.Find(pair.Key)
             .Match(
             Some: item =>
