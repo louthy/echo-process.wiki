@@ -77,75 +77,192 @@ Creating something to log `string` messages to the console is as easy as:
 
     tell(log, "Hello, World");
 ```
-Or if you want a stateful, thread-safe cache:
+Or how about a stateful, thread-safe cache?  
+
+Let's set up some includes first:
+```c#
+using System;
+using LanguageExt;
+using static LanguageExt.Prelude;
+using static Echo.Process;
+using Echo;
+
+using CacheState = LanguageExt.Map<string, (string, System.DateTime)>;
+```
+Notice CacheState at the end.  This isn't required, but it will make the examples below more concise and easier to parse.
+
+Next we create some message types to represent some of the actions:
+```c#
+public class Add    : NewType<Add, (string, string)> { public Add((string Key, string Value) pair)   : base(pair) { } }
+public class Get    : NewType<Get, (string, string)> { public Get((string Key, string Default) pair) : base(pair) { } }
+public class Remove : NewType<Remove, string>        { public Remove(string key)                     : base(key) { } }
+public class Show   : NewType<Show, string>          { public Show(string key)                       : base(key) { } }
+public class GetCount { }
+```
+This is using the [language-ext NewType system](https://louthy.github.io/language-ext/LanguageExt.Core/LanguageExt/NewType_NEWTYPE_A_PRED.htm) to make it easy to define types with one value (it's based on a feature in Haskell of the same name).  The `Add` and the `Get` use tuples for their value.  
+
+Next we define the setup and inbox functions that handle the messages:
+
 ```C#
-static class Cache
-{
-    enum Tag
+    public static class CacheProcess
     {
-        Add,
-        Remove,
-        Get,
-        Flush
+        public static CacheState Setup() => default(CacheState);
+
+        public static CacheState Inbox(CacheState state, object msg) =>
+            msg is Add a      ? Add(state, ((string, string))a)
+          : msg is Remove r   ? Remove(state, r)
+          : msg is Show s     ? Show(state, s)
+          : msg is Get g      ? Get(state, ((string, string))g)
+          : msg is int i      ? GetIndex(state, i)
+          : msg is Unit _     ? GetCount(state)
+          : msg is DateTime d ? Flush(state, d)
+          : state;
     }
+```
+Notice how the `msg` is of type `object`.  Normally it's better to use a base class for your messages, especially if you're sending over the wire, but for now this is a good example of the flexibility of the system, as we can send an `int` to get an item at the integer index, or `Unit` to get the current number of items in the cache, or a `DateTime` as a cut-off time for a cache flush operation.
 
-    class Msg
-    {
-        public Tag Tag;
-        public string Key;
-        public ExpiringValue Value;
-    }
+So back to our `CacheProcess` class, let's add the functions to handle the messages:
+```c#
+        static CacheState Add(CacheState state, (string key, string value) pair) =>
+            state.AddOrUpdate(pair.key, (pair.value, DateTime.UtcNow));
 
-    class ExpiringValue
-    {
-        public DateTime Expiry;
-        public string Value;
-    }
+        static CacheState Remove(CacheState state, Remove msg) =>
+            state.Remove((string)msg);
 
-    public static Unit Add(ProcessId pid, string key, string value) =>
-        tell(pid, new Msg { Tag = Tag.Add, Key = key, Value = new ExpiringValue { Value = value, Expiry = DateTime.UtcNow.AddMinutes(1) }});
+        static CacheState GetIndex(Map<string, (string value, DateTime)> state, int index) =>
+            state.Skip(index)
+                 .HeadOrNone()
+                 .Match(
+                     Some: item =>
+                     {
+                         reply(item.Value.value);
+                         return state.SetItem(item.Key, (item.Value.value, DateTime.UtcNow));
+                     },
+                     None: () => state);
 
-    public static Unit Remove(ProcessId pid, string key) =>
-        tell(pid, new Msg { Tag = Tag.Remove, Key = key });
+        static CacheState GetCount(CacheState state)
+        {
+            reply(state.Count);
+            return state;
+        }
 
-    public static string Get(ProcessId pid, string key) =>
-        ask<V>(pid, new Msg { Tag = Tag.Get, Key = key });
+        static CacheState Get(Map<string, (string value, DateTime)> state, (string Key, string DefaultValue) pair) =>
+            state.Find(pair.Key)
+                 .Match(
+                    Some: item =>
+                    {
+                        reply(item.value);
+                        return state.SetItem(pair.Key, (item.value, DateTime.UtcNow));
+                    },
+                    None: () =>
+                    {
+                        reply(pair.DefaultValue);
+                        return state;
+                    });
 
-    public static Unit Flush(ProcessId pid) =>
-        tell(pid, new Msg { Tag = Tag.Flush });
+        static CacheState Show(CacheState state, Show msg)
+        {
+            Console.WriteLine(state.Find((string)msg).Map(toString).IfNone($"Item doesn't exist '{msg}'"));
+            return state;
+        }
 
-    public static ProcessId Spawn(ProcessName name) =>
-        // Argument 1 is the name of the process
-        // Argument 2 is the setup function: returns a new empty cache (Map)
-        // Argument 3 checks the message type and updates the state except when
-        //            it's a 'Get' in which case it Finds the cache item and if
-        //            it exists, calls 'reply', and then returns the state 
-        //            untouched.
-        spawn<Map<string, ExpiringValue>, Msg>(
-            name,
-            () => Map<string, ExpiringValue>(),
-            (state, msg) => 
-                match(msg.Tag,
-                    with(Tag.Add,    _ => state.AddOrUpdate(msg.Key, msg.Value)),
-                    with(Tag.Remove, _ => state.Remove(msg.Key)),
-                    with(Tag.Get,    _ => state.Find(msg.Key).Map(v => v.Value).IfSome(reply).Return(state)),
-                    with(Tag.Flush,  _ => state.Filter(s => s.Expiry < DateTime.UtcNow))));
-}
+        static CacheState Flush(Map<string, (string, DateTime time)> state, DateTime cutOff) =>
+            state.Filter(item => item.time < cutOff);
+```
+They should hopefully all be relatively self explanatory.  The main thing to look out for is the `reply` function which sends replies back to any process that `ask`s.  And note how the `Inbox` manages a state of `CacheState` which we defined as `Map<string, (string, DateTime)>`.  This state is maintained and passed back in for subsequent messages.  The `(string, DateTime)` is a tuple of the cached value and it's last accessed time.  Notice how `Get` and `GetIndex` update the time-stamp as well as replying with the value.
+
+We then need to start up the system and spawn our cache:
+```c#
+// Once only call to initialise the Process system
+ProcessConfig.initialise();
+
+// Spawn the Cache process with an empty Map as its initial state
+var pid = spawn<CacheState, object>("cache", CacheProcess.Setup, CacheProcess.Inbox);
 
 ```
-The `ProcessId` is just a wrapped string path, so you can serialise it and pass it around, then anything can find and communicate with your cache:
+The `"cache"` process is now spawned at `/root/user/cache`.  The `pid` variable is a `ProcessId`, which is just a wrapped string path, so you can serialise it and pass it around, and then anything can find and communicate with your cache:
 ```C#
-    var pid = Cache.Spawn("my-cache");
-    
     // Add a new item to the cache
-    Cache.Add(pid, "test", "hello, world");
-    
+    tell(pid, Add.New(("hello", "world")));
+
     // Get an item from the cache
-    var thing = Cache.Get(pid, "test");
+    var thing = ask<string>(pid, Get<string, string>.New(("hello", "")));
+
+    // Find the number of items
+    var count = ask<int>(pid, unit);
 
     // Remove an item from the cache
-    Cache.Remove(pid, "test");
+    tell(pid, Remove.New("hello"));
+
+    // Add several items
+    tell(pid, Add.New(("a", "1")));
+    tell(pid, Add.New(("b", "2")));
+    tell(pid, Add.New(("c", "3")));
+
+    // Get the item at index 0
+    var item0 = ask<string>(pid, 0);
+
+    // Get the item at index 1
+    var item1 = ask<string>(pid, 1);
+
+    // Get the item at index 2
+    var item2 = ask<string>(pid, 2);
 ```
+Obviously that's a little cluttered because of all the instantiation of messages.  So I find it's good to wrap them in a light static class wrapper:
+```c#
+    public static class Cache
+    {
+        public static Unit Add(ProcessId pid, string key, string value) =>
+            tell(pid, Caching.Add.New((key, value)));
+
+        public static string Get(ProcessId pid, string key, string defaultValue) =>
+            ask<string>(pid, Caching.Get.New((key, defaultValue)));
+
+        public static Unit Remove(ProcessId pid, string key) =>
+            tell(pid, Caching.Remove.New(key));
+
+        public static Unit Show<K>(ProcessId pid, string key) =>
+            tell(pid, Caching.Show.New(key));
+
+        public static string ItemAt(ProcessId pid, int index) =>
+            ask<string>(pid, index);
+
+        public static int Count(ProcessId pid) =>
+            ask<int>(pid, unit);
+
+        public static Unit Flush(ProcessId pid, DateTime cutOff) =>
+            tell(pid, cutOff);
+    }
+```
+And now everything starts to make sense:
+```c#
+    // Add a new item to the cache
+    Cache.Add(pid, "hello", "world");
+
+    // Get an item from the cache
+    var thing = Cache.Get(pid, "hello", "");
+
+    // Find the number of items
+    var count = Cache.Count(pid);
+
+    // Remove an item from the cache
+    Cache.Remove(pid, "hello");
+
+    // Add several items
+    Cache.Add(pid, "a", "1");
+    Cache.Add(pid, "b", "2");
+    Cache.Add(pid, "c", "3");
+
+    // Get the item at index 0
+    var item0 = Cache.ItemAt(pid, 0);
+
+    // Get the item at index 1
+    var item1 = Cache.ItemAt(pid, 1);
+
+    // Get the item at index 2
+    var item2 = Cache.ItemAt(pid, 2);
+```
+
 Periodically you will probably want to flush the cache contents.  Just fire up another process, they're basically free (and by using functions rather than classes, very easy to put into little worker modules):
 ```C#
     public void SpawnCacheFlush(ProcessId cache)
@@ -156,7 +273,7 @@ Periodically you will probably want to flush the cache contents.  Just fire up a
         var flush = spawn<Unit>(
             "cache-flush", _ =>
             {
-                Cache.Flush(cache);
+                Cache.Flush(cache, DateTime.AddMinutes(-10));
                 tellSelf(unit, TimeSpan.FromMinutes(10));
             });
 
