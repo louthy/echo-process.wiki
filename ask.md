@@ -6,58 +6,99 @@
 
 ### Example
 ```C#
-class Cache<K, V>
-{
-    enum Tag
+    public class Add    : NewType<Add, (string, string)> { public Add((string Key, string Value) pair)   : base(pair) { } }
+    public class Get    : NewType<Get, (string, string)> { public Get((string Key, string Default) pair) : base(pair) { } }
+    public class Remove : NewType<Remove, string>        { public Remove(string key)                     : base(key) { } }
+    public class Show   : NewType<Show, string>          { public Show(string key)                       : base(key) { } }
+    public class GetCount { }
+
+    public static class Cache
     {
-        Add,
-        Remove,
-        Get,
-        Flush
+        public static Unit Add(ProcessId pid, string key, string value) =>
+            tell(pid, Caching.Add.New((key, value)));
+
+        public static string Get(ProcessId pid, string key, string defaultValue) =>
+            ask<string>(pid, Caching.Get.New((key, defaultValue)));
+
+        public static Unit Remove(ProcessId pid, string key) =>
+            tell(pid, Caching.Remove.New(key));
+
+        public static Unit Show<K>(ProcessId pid, string key) =>
+            tell(pid, Caching.Show.New(key));
+
+        public static string ItemAt(ProcessId pid, int index) =>
+            ask<string>(pid, index);
+
+        public static int Count(ProcessId pid) =>
+            ask<int>(pid, unit);
+
+        public static Unit Flush(ProcessId pid, DateTime cutOff) =>
+            tell(pid, cutOff);
     }
 
-    class Msg
+    public static class CacheProcess
     {
-        public Tag Tag;
-        public K Key;
-        public ExpiringValue Value;
-    }
+        public static CacheState Setup() => default(CacheState);
 
-    class ExpiringValue
-    {
-        public DateTime Expiry;
-        public V Value;
-    }
+        public static CacheState Inbox(CacheState state, object msg) =>
+            msg is Add a      ? Add(state, ((string, string))a)
+          : msg is Remove r   ? Remove(state, r)
+          : msg is Show s     ? Show(state, s)
+          : msg is Get g      ? Get(state, ((string, string))g)
+          : msg is int i      ? GetIndex(state, i)
+          : msg is Unit _     ? GetCount(state)
+          : msg is DateTime d ? Flush(state, d)
+          : state;
 
-    public static Unit Add(ProcessId pid, K key, V value) =>
-        tell(pid, new Msg { Tag = Tag.Add, Key = key, Value = new ExpiringValue { Value = value, Expiry = DateTime.UtcNow }});
+        static CacheState Add(CacheState state, (string key, string value) pair) =>
+            state.AddOrUpdate(pair.key, (pair.value, DateTime.UtcNow));
 
-    public static Unit Remove(ProcessId pid, K key) =>
-        tell(pid, new Msg { Tag = Tag.Remove, Key = key });
+        static CacheState Remove(CacheState state, Remove msg) =>
+            state.Remove((string)msg);
 
-    public static V Get(ProcessId pid, K key) =>
-        ask<V>(pid, new Msg { Tag = Tag.Get, Key = key });
+        static CacheState GetIndex(CacheState state, int index) =>
+            state.Skip(index)
+                 .HeadOrNone()
+                 .Match(
+                     Some: item =>
+                     {
+                         reply(item.Value.value);
+                         return state.SetItem(item.Key, (item.Value.value, DateTime.UtcNow));
+                     },
+                     None: () => state);
 
-    public static Unit Flush(ProcessId pid) =>
-        tell(pid, new Msg { Tag = Tag.Flush });
+        static CacheState GetCount(CacheState state)
+        {
+            reply(state.Count);
+            return state;
+        }
 
-    public static ProcessId Spawn(ProcessName name) =>
-        // Argument 1 is the name of the process
-        // Argument 2 is the setup function: returns a new empty cache (Map)
-        // Argument 3 checks the message type and updates the state except when
-        //            it's a 'Get' in which case it Finds the cache item and if
-        //            it exists, calls 'reply', and then returns the state 
-        //            untouched.
-        spawn<Map<K, ExpiringValue>, Msg>(
-            name,
-            () => Map<K, ExpiringValue>(),
-            (state, msg) => 
-                match(msg.Tag,
-                    with(Tag.Add,    _ => state.AddOrUpdate(msg.Key, msg.Value)),
-                    with(Tag.Remove, _ => state.Remove(msg.Key)),
-                    with(Tag.Get,    _ => state.Find(msg.Key).Map(v => v.Value).IfSome(reply).Return(state)),
-                    with(Tag.Flush,  _ => state.Filter(s => s.Expiry < DateTime.Now))));
-}
+        static CacheState Get(CacheState state, (string Key, string DefaultValue) pair) =>
+            state.Find(pair.Key)
+                    .Match(
+                    Some: item =>
+                    {
+                        reply(item.value);
+                        return state.SetItem(pair.Key, (item.value, DateTime.UtcNow));
+                    },
+                    None: () =>
+                    {
+                        reply(pair.DefaultValue);
+                        return state;
+                    });
+
+        static CacheState Show(CacheState state, Show msg)
+        {
+            Console.WriteLine(state.Find((string)msg)
+                                   .Map(toString)
+                                   .IfNone($"Item doesn't exist '{msg}'"));
+            return state;
+        }
+
+        static CacheState Flush(Map<string, (string, DateTime time)> state, DateTime cutOff) =>
+            state.Filter(item => item.time < cutOff);
+     }
+
 ```
 
 [__Source__](https://github.com/louthy/echo-process/blob/master/Echo.Process/Prelude_Ask.cs)
