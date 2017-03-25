@@ -256,13 +256,9 @@ And now everything starts to make sense:
     Cache.Add(pid, "b", "2");
     Cache.Add(pid, "c", "3");
 
-    // Get the item at index 0
+    // Get items at a specific index
     var item0 = Cache.ItemAt(pid, 0);
-
-    // Get the item at index 1
     var item1 = Cache.ItemAt(pid, 1);
-
-    // Get the item at index 2
     var item2 = Cache.ItemAt(pid, 2);
 ```
 
@@ -287,81 +283,115 @@ Periodically you will probably want to flush the cache contents.  Just fire up a
 
 ### Classes if you want them
 
-For those that actually prefer the class based approach - or would at least prefer the class based approach for the larger/more-complex processes then there is an interface proxy system.  The previous `Cache` example where there's quite bit of boiler-plate because of C#'s lack of discriminated unions and pattern-matching could be implemented thus:
+For those that actually prefer the class based approach - or would at least prefer the class based approach for the larger/more-complex processes with a large API surface (and therefore more message class types that need defining) then there is an interface proxy system.  The previous `Cache` is a good example of where there's quite bit of boiler-plate because of C#'s lack of discriminated unions.  
+
+So to implement the same system with proxies we must first create an interface.  This is shared throughout the app and/or cluster, and this is what the proxy system builds its proxy from.
 
 ```C#
     public interface ICache
     {
         void Add(string key, string value);
         void Remove(string key);
+        void Show(string key);
         string Get(string key);
-        void Flush();
-    }
-
-    public class Cache : ICache
-    {
-        Map<string, ExpiringValue> state = Map.empty<string, ExpiringValue>();
-        
-        public void Add(string key, string value, DateTime expires)
-        {
-            state = state.Add(key, new ExpiringValue(value, expires));
-        }
-        
-        public void Remove(string key)
-        {
-            state = state.Remove(key);
-        }
-        
-        public string Get(string key)
-        {
-            return state[key];
-        }
-        
-        public void Flush()
-        {
-            state = state.Filter(s => s.Expiry < DateTime.UtcNow);
-        }
+        string ItemAt(int index);
+        int Count();
+        void Flush(DateTime cutOff);
     }
 ```
+We then need an implementation, so let's do that:
+```c#
+    public class Cache : ICache
+    {
+        CacheState state;
 
-Use it like so:
+        public void Add(string key, string value) =>
+            state = state.Add(key, (value, DateTime.UtcNow));
+
+        public int Count() =>
+            state.Count;
+
+        public void Flush(DateTime cutOff) =>
+            state = state.Filter(item => item.time < cutOff);
+
+        public string Get(string key) =>
+            (from pair in state.Find(key)
+             let _ = state = Touch(state, key)
+             select pair.value)
+            .IfNone("");
+
+        public string ItemAt(int index) =>
+            (from pair in state.Skip(index).HeadOrNone()
+             select Get(pair.Key))
+            .IfNone("");
+
+        public void Remove(string key) =>
+            state = state.Remove(key);
+
+        public void Show(string key) =>
+            Console.WriteLine(state.Find(key).Map(toString).IfNone(""));
+
+        public CacheState Touch(CacheState state, string key) =>
+            state.TrySetItem(key, pair => (pair.value, DateTime.UtcNow));
+    }
+```
+Next we need to spawn the cache Process:
 ```C#
-    // Spawn the Cache process with a state-type of Cache - it accepts the ProxyMsg
-    // type for messages which are auto-unpacked and used to invoke methods on the
-    // Cache state object.
-    ProcessId pid = spawn<Cache>("cache");
-    
-    // Generate an ICache proxy for calling the methods on Cache.  The proxy function
-    // maps the interface onto tell and ask calls, and packs up the method dispatch
-    // requests into ProxyMsgs.  It also does a type-check to make sure the Process
-    // actually has a state-type of ICache.
-    ICache cache = proxy<ICache>(pid);
+    var pid = spawn<Cache>("cache");
+```
+Pass the concrete type, not the interface.  There is a variant where you can pass the interface, but you must provide a setup function the invokes the concrete object.
 
-    // Call the ICache.Add method.  This is translated into a Process.tell 
-    cache.Add("test", "hello, world", DateTime.UtcNow.AddMinutes(10));
-    
-    // Get an item from the cache.  This is translated into a Process.ask
-    var thing = cache.Get("test");
+From anywhere in your ecosystem you can call the following:
+```c#
+    var proxy = proxy<ICache>(pid);
+```
+And it will build a proxy for `ICache` that sends messages to `pid`.  So as long as you know the interface for a type and the `ProcessId` you can communicate with it regardless of where it is running.
+
+It is then trivial to invoke:
+```c#
+    // Add a new item to the cache
+    proxy.Add("hello", "world");
+
+    // Get an item from the cache
+    var thing = proxy.Get("hello");
+
+    // Find the number of items
+    var count = proxy.Count();
 
     // Remove an item from the cache
-    cache.Remove("test");
+    proxy.Remove("hello");
+
+    // Add several items to the cache
+    proxy.Add("a", "1");
+    proxy.Add("b", "2");
+    proxy.Add("c", "3");
+
+    // Get items at a specific index
+    var item0 = proxy.ItemAt(0);
+    var item1 = proxy.ItemAt(1);
+    var item2 = proxy.ItemAt(2);
+
+    // Flush the cache
+    proxy.Flush(DateTime.Now);
 ```
 You could continue to use a stand-alone flush process, but it would need to use the proxy to communicate:
 ```C#
     var flush = spawn<Unit>(
         "cache-flush", _ =>
         {
-            proxy<ICache>(pid).Flush();
+            proxy<ICache>(pid).Flush(DateTime.UtcNow.AddMinutes(-10));
             tellSelf(unit, TimeSpan.FromMinutes(10));
         });
 ```
+It looks a lot more like classic OO programming.  Which is fine as well, ultimately each method is performing the role of a message-type in the function-based system.  The arguments are the fields, and the object itself is the state.  This is a pretty natural system for an OO programmer.  I think it's worth using if you want a large API surface, but if you're keeping your processes light then I personally much prefer the function based approach.
+
 The proxy can be built from anywhere, the Process system will auto-generate a concrete implementation for the interface that will dispatch to the `Process` specified.  It also type checks your interface against what the actual `Process` is running adding an extra bit of type-safety to the procedure. 
 
 If you only need to work with the `Process` locally, then you can short-cut and go straight to the proxy:
 ```C#
     ICache cache = spawn<ICache>("cache", () => new Cache());
 ```
-With the proxy approach we are back in the imperative world.  But in some circumstances it is more valuable.  If you imagine that each method on ICache is actually an inbox handler, you'll realise we still have the protection of single-threaded access and so the mutable nature of the `Process` state isn't the concern it would be if it was a regular class.
+With the proxy approach we are back in the imperative world.  But in some circumstances it is more valuable.  If you imagine that each method on ICache is actually an inbox handler, you'll realise we still have the protection of single-threaded access and so the mutable nature of the internal state isn't the concern it would be if it was a regular class.
 
 As you can see that's a pretty powerful technique.  Remember the process could be running on another machine, and as long as the messages serialise you can talk to them by process ID or via proxy.
 
