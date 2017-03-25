@@ -1,4 +1,4 @@
-[__Source__](https://github.com/louthy/language-ext/blob/master/LanguageExt.Process/Role.cs)
+[__Source__](https://github.com/louthy/echo-process/blob/master/Echo.Process/Role.cs)
 
 Eventually consistent isn't always the desired behaviour, often you want to just find a Process that does 'a thing' and you want it to do that thing now.  Roles facilitate that behaviour.  Each node in the cluster must have a role name.  Roles use the `Process.ClusterNodes` property to work out which member nodes are actually available (it's at most 3 seconds out of date, if a node has died, otherwise it's updated every second).  
 
@@ -109,4 +109,4 @@ It is also trivial to implement most of the other built-in role types.  Here's `
                             .Take(1));
 ```
 
-[__Source__](https://github.com/louthy/language-ext/blob/master/LanguageExt.Process/Role.cs)
+[__Source__](https://github.com/louthy/echo-process/blob/master/Echo.Process/Role.cs)
