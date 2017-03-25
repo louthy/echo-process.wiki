@@ -123,51 +123,52 @@ Notice how the `msg` is of type `object`.  Normally it's better to use a base cl
 
 So back to our `CacheProcess` class, let's add the functions to handle the messages:
 ```c#
-        static CacheState Add(CacheState state, (string key, string value) pair) =>
-            state.AddOrUpdate(pair.key, (pair.value, DateTime.UtcNow));
+static CacheState Add(CacheState state, (string key, string value) pair) =>
+    state.AddOrUpdate(pair.key, (pair.value, DateTime.UtcNow));
 
-        static CacheState Remove(CacheState state, Remove msg) =>
-            state.Remove((string)msg);
+static CacheState Remove(CacheState state, Remove msg) =>
+    state.Remove((string)msg);
 
-        static CacheState GetIndex(Map<string, (string value, DateTime)> state, int index) =>
-            state.Skip(index)
-                 .HeadOrNone()
-                 .Match(
-                     Some: item =>
-                     {
-                         reply(item.Value.value);
-                         return state.SetItem(item.Key, (item.Value.value, DateTime.UtcNow));
-                     },
-                     None: () => state);
+static CacheState GetIndex(Map<string, (string value, DateTime)> state, int index) =>
+    state.Skip(index)
+            .HeadOrNone()
+            .Match(
+                Some: item =>
+                {
+                    reply(item.Value.value);
+                    return state.SetItem(item.Key, (item.Value.value, DateTime.UtcNow));
+                },
+                None: () => state);
 
-        static CacheState GetCount(CacheState state)
-        {
-            reply(state.Count);
-            return state;
-        }
+static CacheState GetCount(CacheState state)
+{
+    reply(state.Count);
+    return state;
+}
 
-        static CacheState Get(Map<string, (string value, DateTime)> state, (string Key, string DefaultValue) pair) =>
-            state.Find(pair.Key)
-                 .Match(
-                    Some: item =>
-                    {
-                        reply(item.value);
-                        return state.SetItem(pair.Key, (item.value, DateTime.UtcNow));
-                    },
-                    None: () =>
-                    {
-                        reply(pair.DefaultValue);
-                        return state;
-                    });
+static CacheState Get(Map<string, (string value, DateTime)> state, (string Key, string DefaultValue) pair) =>
+    state.Find(pair.Key)
+            .Match(
+            Some: item =>
+            {
+                reply(item.value);
+                return state.SetItem(pair.Key, (item.value, DateTime.UtcNow));
+            },
+            None: () =>
+            {
+                reply(pair.DefaultValue);
+                return state;
+            });
 
-        static CacheState Show(CacheState state, Show msg)
-        {
-            Console.WriteLine(state.Find((string)msg).Map(toString).IfNone($"Item doesn't exist '{msg}'"));
-            return state;
-        }
+static CacheState Show(CacheState state, Show msg)
+{
+    Console.WriteLine(state.Find((string)msg).Map(toString).IfNone($"Item doesn't exist '{msg}'"));
+    return state;
+}
 
-        static CacheState Flush(Map<string, (string, DateTime time)> state, DateTime cutOff) =>
-            state.Filter(item => item.time < cutOff);
+static CacheState Flush(Map<string, (string, DateTime time)> state, DateTime cutOff) =>
+    state.Filter(item => item.time < cutOff);
+
 ```
 They should hopefully all be relatively self explanatory.  The main thing to look out for is the `reply` function which sends replies back to any process that `ask`s.  And note how the `Inbox` manages a state of `CacheState` which we defined as `Map<string, (string, DateTime)>`.  This state is maintained and passed back in for subsequent messages.  The `(string, DateTime)` is a tuple of the cached value and it's last accessed time.  Notice how `Get` and `GetIndex` update the time-stamp as well as replying with the value.
 
