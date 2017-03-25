@@ -131,14 +131,14 @@ static CacheState Remove(CacheState state, Remove msg) =>
 
 static CacheState GetIndex(CacheState state, int index) =>
     state.Skip(index)
-            .HeadOrNone()
-            .Match(
-                Some: item =>
-                {
-                    reply(item.Value.value);
-                    return state.SetItem(item.Key, (item.Value.value, DateTime.UtcNow));
-                },
-                None: () => state);
+         .HeadOrNone()
+         .Match(
+             Some: item =>
+             {
+                 reply(item.Value.value);
+                 return state.SetItem(item.Key, (item.Value.value, DateTime.UtcNow));
+             },
+             None: () => state);
 
 static CacheState GetCount(CacheState state)
 {
@@ -148,7 +148,7 @@ static CacheState GetCount(CacheState state)
 
 static CacheState Get(CacheState state, (string Key, string DefaultValue) pair) =>
     state.Find(pair.Key)
-            .Match(
+         .Match(
             Some: item =>
             {
                 reply(item.value);
