@@ -104,12 +104,13 @@ process test2Supervisor:
 So there you can see that strategies are declared separately to the processes, which allows re-use.  Also they refer to global variables which allows for bulk changing of settings across strategies.  But you can also use strategies inline:
 ```
 process test1Supervisor:
-        pid:      /root/user/test1-supervisor
-        strategy: all-for-one:
-                       retries: 5
-                       backoff: min = 1 seconds, max = 100 seconds, step = 2 second
-                       match
-                        | LanguageExt.ProcessSetupException -> restart
-                       redirect when
-                        | restart  -> forward-to-self
+    pid:      /root/user/test1-supervisor
+    strategy: 
+        all-for-one:
+            retries: 5
+            backoff: min = 1 seconds, max = 100 seconds, step = 2 second
+            match
+             | LanguageExt.ProcessSetupException -> restart
+            redirect when
+             | restart  -> forward-to-self
 ```
