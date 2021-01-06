@@ -54,7 +54,7 @@ If you then did a series of `tell` calls against `reg` then the messages would b
 
 If you think the implications of that through further, let's say you had two data-centres and you wanted an 'eventually consistent' system by sending the same message to both data-centres, but you wanted the least-busy of 3 nodes in each centre to receive the message.  A node in each centre could register a least-busy dispatcher `ProcessId` under the same registered name, and because the default behaviour of the registered dispatcher is to broadcast, you'd get the exact behaviour you wanted.  
 
-Things to note are that this isn't an aliveness system (see the [roles section](https://github.com/louthy/lecho-process/wiki/Roles) for that).  A registered Process is registered until:
+Things to note are that this isn't an aliveness system (see the [roles section](https://github.com/louthy/echo-process/wiki/Roles) for that).  A registered Process is registered until:
 * You call `deregisterById(pid)`
 * You call `kill(pid)`
 Killing a process wipes its state, inbox and registrations.  If you want to kill a process but maintain its cluster state then call: `shutdown(pid)`.
